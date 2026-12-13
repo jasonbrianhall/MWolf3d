@@ -234,6 +234,12 @@ extern	boolean	SD_MusicPlaying(void),
 				SD_SetMusicMode(SMMode mode);
 extern	word	SD_SoundPlaying(void);
 
+// volume: 0 (off) to MAXVOLUME (full), sound effects and music
+#define	MAXVOLUME	20
+extern	int		sfxvolume,musicvolume;
+extern	void	SD_SetVolume(int sfx,int music);
+extern	int		SD_VolumeGain(int vol);		// 0-256
+
 extern	void	SD_SetDigiDevice(SDSMode),
 				SD_PlayDigitized(word which,int leftpos,int rightpos),
 				SD_StopDigitized(void),

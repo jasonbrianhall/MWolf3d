@@ -37,8 +37,12 @@ shared with the original; saved games are not.
 
 ``make setup`` builds ``setup.exe`` and ``ipxsetup.exe`` (one program
 for every version: it finds the data in the current directory). SETUP
-edits the ``CONFIG`` file in blue DOS screens: sound, keys, mouse,
-joystick, view size. Its Keyboard screen can make the left and right
+edits the ``CONFIG`` file in blue DOS screens: sound (and the sound
+effects and music volumes), keys, mouse, joystick, view size. Its "Single
+player game" screen picks the episode, level and skill and starts the game
+right there (``wolf3d -episode 2 -level 4 -skill 3`` does the same), and
+turns on the debug keys (see Cheats below); it keeps those in
+``SINGLE.CFG``. Its Keyboard screen can make the left and right
 keys strafe instead of turn ("Left and right: Strafe"), for turning with
 the mouse; set those two keys to A and D for the modern layout. Mouse
 sensitivity goes up to 20 (the original's 0-9 are as they were; the
@@ -165,6 +169,25 @@ off at about half volume) the volume halves every 8 tiles, and a sound
 over about 40 tiles away isn't played. That's on the Sound Blaster Pro
 (or later) and the Gravis UltraSound; AdLib and PC speaker sounds have no
 volume, so those just drop out past that distance.
+
+Volume: Control, Sound Volume in the game's menus (or SETUP's Sound
+screen, or ``-sfxvolume 0-20`` / ``-musicvolume 0-20``) sets the sound
+effects' and the music's, in steps of 1.5 dB, kept in ``CONFIG``. The
+AdLib's is done in the chip (its sound effects channel and the music's
+channels turned down apart), so it works on a real AdLib or Sound Blaster
+too; the digitized sounds are turned down as they're played (Sound
+Blaster, Sound Source, UltraSound), and General MIDI by the channels'
+volume controllers. The PC speaker only has on and off on DOS.
+
+Cheats, as in the original: M+L+I (full health, ammo, keys and the chain
+gun; the score goes to 0), B+A+T, and Tab+G+F10 for god mode (Spear's,
+now in Wolfenstein too). The debug keys need ``goobers`` on the command
+line (Spear: ``debugmode``; SETUP's "Debug keys" adds it), then Left
+Shift+Alt+Backspace in the game; after that Tab+G god mode, Tab+I free
+items, Tab+W warp to a level, Tab+N no clipping (Spear), Tab+S slow
+motion, Tab+E end the level, Tab+C count objects, Tab+H hurt yourself
+and so on. Tab on its own is still the automap: it goes on or off when
+Tab is let go without another key pressed.
 
 Tab shows an automap like Doom's (Tab again: the map over the 3D view,
 again: off; ``+`` / ``-`` zoom). It draws the walls around floor you've

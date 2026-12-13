@@ -33,6 +33,7 @@ boolean	MIDI_Playing (void);
 void	MIDI_Service (word rate);	// timer interrupt: rate calls a second
 void	MIDI_Flush (void);			// timer interrupt: send what's waiting
 
+void	MIDI_SetVolume (int vol);		// 0-MAXVOLUME: the channels' volume controllers
 void	MIDI_EmergencyStop (void);	// after a crash: reset the MPU-401
 
 #endif

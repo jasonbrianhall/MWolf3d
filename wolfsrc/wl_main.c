@@ -169,6 +169,25 @@ static boolean ArgPresent (char *name)
 	return false;
 }
 
+
+/*
+====================
+=
+= StartArgs
+=
+= Single player: -episode N, -level N or -skill 0-3 starts that game
+= straight away (SETUP's "Single player game")
+=
+====================
+*/
+
+static boolean StartArgs (void)
+{
+	if (ArgValue ("nodes") || ArgPresent ("deathmatch") || ArgPresent ("dm"))
+		return false;
+	return ArgValue ("episode") || ArgValue ("level") || ArgValue ("skill");
+}
+
 static boolean ArgIs (char *value, char *word)
 {
 	return value && !stricmp (value,word);
@@ -223,8 +242,14 @@ static void ShowHelp (void)
 "  -digi off|sb             digitized sound\n"
 "  -mouse on|off            -sensitivity 0-20\n"
 "  -viewsize 4-20           size of the 3D view (20: no border)\n"
+"  -sfxvolume 0-20          sound effects volume (20: full)\n"
+"  -musicvolume 0-20        music volume (20: full)\n"
 "  -defaults                ignore the CONFIG file\n"
 "  nowait                   skip the intro screens; nomouse: don't use the mouse\n"
+"  -episode N -level N -skill 0-3\n"
+"                           single player: start that level straight away\n"
+"  goobers (Spear: debugmode)\n"
+"                           let Left Shift+Alt+Backspace turn the debug keys on\n"
 "\n"
 "Network games (UDP, port 27135; -port N for another):\n"
 "  -nodes 2-4 [-episode N] [-level N] [-skill 0-3] [-nofriendlyfire]\n"
@@ -265,6 +290,8 @@ static void ShowHelp (void)
 "  -mouse on|off            -joystick off|1|2\n"
 "  -sensitivity 0-20        mouse sensitivity (10-20: faster than the original)\n"
 "  -viewsize 4-20           size of the 3D view (20: no border)\n"
+"  -sfxvolume 0-20          sound effects volume (20: full)\n"
+"  -musicvolume 0-20        music volume (20: full)\n"
 "  -defaults                ignore the CONFIG file (detect the hardware)\n"
 "  -timing                  write how long each startup step took to STARTUP.TXT\n"
 "  -widescreen              a 16:9 (or 16:10) VESA mode with a wider view\n"
@@ -280,6 +307,10 @@ static void ShowHelp (void)
 "  sst ss1 ss2 ss3          Sound Source: Tandy / LPT1-3\n"
 "  nomouse nojoys           don't use the mouse / joysticks\n"
 "  Sound Blaster settings come from BLASTER= (e.g. A220 I5 D1)\n"
+"  -episode N -level N -skill 0-3\n"
+"                           single player: start that level straight away\n"
+"  goobers (Spear: debugmode)\n"
+"                           let Left Shift+Alt+Backspace turn the debug keys on\n"
 "\n"
 "Network games over IPX:\n"
 "  -nodes 2-4 [-episode N] [-level N] [-skill 0-3] [-nofriendlyfire]\n"
@@ -313,6 +344,8 @@ static void ShowHelp (void)
 =
 ====================
 */
+
+static int	cfgsfxvol = MAXVOLUME,cfgmusicvol = MAXVOLUME;	// till the sound's going
 
 static void CommandLineConfig (SDMode *sd, SMMode *sm, SDSMode *sds)
 {
@@ -364,6 +397,13 @@ static void CommandLineConfig (SDMode *sd, SMMode *sm, SDSMode *sds)
 	v = ArgValue ("viewsize");
 	if (v && atoi (v) >= 4 && atoi (v) <= 20)
 		viewsize = atoi (v);
+
+	v = ArgValue ("sfxvolume");
+	if (v && isdigit (*v) && atoi (v) <= MAXVOLUME)
+		cfgsfxvol = atoi (v);
+	v = ArgValue ("musicvolume");
+	if (v && isdigit (*v) && atoi (v) <= MAXVOLUME)
+		cfgmusicvol = atoi (v);
 }
 
 
@@ -411,8 +451,15 @@ void ReadConfig(void)
 		keystrafe = CfgRead(file) == 1;		// (after id's fields: 0 if it isn't there)
 		midimusic = CfgRead(file) == 1;		// General MIDI (id's field says AdLib)
 		mididev = CfgRead(file);			// Linux: what plays it
+		cfgsfxvol = CfgRead(file) - 1;		// volumes, +1 (0: not there, so full)
+		cfgmusicvol = CfgRead(file) - 1;
 
 		close(file);
+
+		if (cfgsfxvol < 0 || cfgsfxvol > MAXVOLUME)
+			cfgsfxvol = MAXVOLUME;
+		if (cfgmusicvol < 0 || cfgmusicvol > MAXVOLUME)
+			cfgmusicvol = MAXVOLUME;
 
 		// don't trust a damaged file
 		if (sd < sdm_Off || sd > sdm_AdLib)
@@ -489,6 +536,7 @@ void ReadConfig(void)
 	SD_SetMusicMode (sm);
 	SD_SetSoundMode (sd);
 	SD_SetDigiDevice (sds);
+	SD_SetVolume (cfgsfxvol,cfgmusicvol);
 
 	GameLog ("Music: %s%s",MusicMode == smm_MIDI ? "General MIDI" : MusicMode == smm_AdLib ? "AdLib" : "off",
 		MIDIPresent ? "" : " (no MPU-401: no General MIDI)");
@@ -535,6 +583,8 @@ void WriteConfig(void)
 		CfgWrite(file,keystrafe);
 		CfgWrite(file,MusicMode == smm_MIDI);
 		CfgWrite(file,mididev);
+		CfgWrite(file,sfxvolume+1);
+		CfgWrite(file,musicvolume+1);
 
 		close(file);
 	}
@@ -1075,7 +1125,7 @@ void FinishSignon (void)
 
 	#endif
 
-	if (!NoWait)
+	if (!NoWait && !StartArgs ())
 		IN_Ack ();
 
 	#ifndef JAPAN
@@ -1808,6 +1858,50 @@ void    DemoLoop (void)
 #endif
 		GameLoop();
 		Quit (NULL);
+	}
+
+//
+// SETUP's single player game: -episode, -level, -skill
+//
+	if (!netgame && StartArgs ())
+	{
+		char	*v;
+		int		episode = 0,level = 0,skill = gd_medium;
+
+		if ((v = ArgValue ("skill")) != NULL)
+		{
+			if (isdigit (*v))
+				skill = atoi (v);
+			else if ((level = US_CheckParm (v,ParmStrings)) != -1)
+				skill = level;
+			level = 0;
+		}
+		if (skill < gd_baby || skill > gd_hard)
+			skill = gd_medium;
+#ifndef SPEAR
+		if ((v = ArgValue ("episode")) != NULL)
+			episode = atoi (v) - 1;
+		if (episode < 0 || episode > 5)
+			episode = 0;
+		if ((v = ArgValue ("level")) != NULL)
+			level = atoi (v) - 1;
+		if (level < 0 || level > 9)
+			level = 0;
+		if (!mapheaderseg[episode*10+level])
+			episode = level = 0;		// (not in this data: the shareware)
+#else
+		if ((v = ArgValue ("level")) != NULL)
+			level = atoi (v) - 1;
+		if (level < 0 || level >= NUMMAPS || !mapheaderseg[level])
+			level = 0;
+#endif
+		GameLog ("Single player: episode %d, level %d, skill %d (from the command line)",
+			episode+1,level+1,skill);
+
+		NewGame (skill,episode);
+		gamestate.mapon = level;
+		GameLoop ();
+		VW_FadeOut ();
 	}
 
 

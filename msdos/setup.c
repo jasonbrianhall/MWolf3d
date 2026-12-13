@@ -90,7 +90,10 @@ typedef struct
 	int16_t			keystrafe;		// (ours, after id's: the left/right keys strafe)
 	int16_t			midimusic;		// (ours: sm says AdLib, this General MIDI)
 	int16_t			mididev;		// (ours, Linux: what plays the MIDI)
+	int16_t			sfxvolume;		// (ours: 0-20, +1; 0: not there, so full)
+	int16_t			musicvolume;
 } config_t;
+#define MAXVOLUME	20
 #define OLDCFGSIZE	(offsetof (config_t,keystrafe))	// id's CONFIG, and ours before keystrafe
 #pragma pack(pop)
 
@@ -247,6 +250,7 @@ static void DefaultConfig (void)
 	memcpy (cfg.buttonjoy,joy,sizeof(joy));
 	cfg.viewsize = 15;
 	cfg.mouseadjustment = 5;
+	cfg.sfxvolume = cfg.musicvolume = MAXVOLUME+1;
 }
 
 static void LoadConfig (void)
@@ -272,6 +276,45 @@ static void LoadConfig (void)
 	if (cfg.keystrafe != 1) cfg.keystrafe = 0;
 	if (cfg.midimusic != 1 || cfg.sm != 1) cfg.midimusic = 0;
 	if (cfg.mididev < 0 || cfg.mididev > 2) cfg.mididev = 0;
+	if (cfg.sfxvolume < 1 || cfg.sfxvolume > MAXVOLUME+1) cfg.sfxvolume = MAXVOLUME+1;
+	if (cfg.musicvolume < 1 || cfg.musicvolume > MAXVOLUME+1) cfg.musicvolume = MAXVOLUME+1;
+}
+
+/* single player: SINGLE.CFG; the game starts at that level, and the debug
+   keys (the original's cheats) can be let on */
+static int		sp_episode = 1,sp_level = 1,sp_skill = 2,sp_debug;
+
+static void LoadSingle (void)
+{
+	FILE *f = fopen ("SINGLE.CFG","r");
+
+	if (f)
+	{
+		if (fscanf (f,"%d %d %d %d",&sp_episode,&sp_level,&sp_skill,&sp_debug) != 4)
+			sp_debug = 0;
+		fclose (f);
+	}
+	if (sp_episode < 1 || sp_episode > episodes) sp_episode = 1;
+	if (sp_level < 1 || sp_level > levels) sp_level = 1;
+	if (sp_skill < 0 || sp_skill > 3) sp_skill = 2;
+	sp_debug = !!sp_debug;
+}
+
+static void SaveSingle (void)
+{
+	FILE *f = fopen ("SINGLE.CFG","w");
+
+	if (f)
+	{
+		fprintf (f,"%d %d %d %d\n",sp_episode,sp_level,sp_skill,sp_debug);
+		fclose (f);
+	}
+}
+
+// the original's switch for the debug keys: Wolfenstein's and Spear's
+static const char *DebugParm (void)
+{
+	return !strcmp (dataext,"SOD") || !strcmp (dataext,"SDM") ? "debugmode" : "goobers";
 }
 
 /* chat macros for co-op (Alt+1..Alt+0 while typing a message), CHATMACS.CFG */
@@ -1126,7 +1169,7 @@ static const char *KeyName (int scan)
 /* ------------------------------------------------------------------ */
 /* forms: a list of fields, Up/Down to pick, Left/Right to change      */
 
-enum {F_CHOICE,F_NUMBER,F_KEY,F_ACTION,F_TEXT,F_STRING,F_SECONDS};
+enum {F_CHOICE,F_NUMBER,F_KEY,F_ACTION,F_TEXT,F_STRING,F_SECONDS,F_VOLUME};
 #define SECSTEP		5			// F_SECONDS: Left/Right change it by this (0: "Never")
 
 typedef struct
@@ -1169,6 +1212,18 @@ static void ValueText (field_t *f, char *out)
 		break;
 	case F_NUMBER:
 		sprintf (out,"%d",GetValue (f));
+		break;
+	case F_VOLUME:
+		// a bar, as in the game's Sound Volume screen: 0-20 in ten blocks
+		v = GetValue (f);
+		{
+			int	i;
+			for (i=0;i<10;i++)
+				out[i] = v >= (i+1)*2 ? '\xdb' : v == i*2+1 ? '\xdd' : '\xb0';
+			sprintf (out+10," %s",v ? (v == MAXVOLUME ? "Full" : "") : "Off");
+			if (v && v < MAXVOLUME)
+				sprintf (out+11,"%d",v);
+		}
 		break;
 	case F_SECONDS:
 		v = GetValue (f);
@@ -1281,6 +1336,12 @@ static int Form (const char *title, field_t *fields, int count, int *cursor,
 				if (v > f->max) v = f->max;
 				if (v < f->min) v = f->min;
 				SetValue (f,v);
+			}
+			else if (f->type == F_VOLUME)
+			{
+				v = GetValue (f) + (scan == K_RIGHT ? 1 : -1);
+				if (v >= f->min && v <= f->max)
+					SetValue (f,v);
 			}
 			else if (f->type == F_CHOICE || f->type == F_NUMBER)
 			{
@@ -1401,6 +1462,7 @@ static void SoundScreen (void)
 	// General MIDI is AdLib in id's field (so the original game plays
 	// that) and midimusic in ours
 	int16_t	music = cfg.sm == 1 && cfg.midimusic ? 2 : cfg.sm;
+	int16_t	sfxvol = cfg.sfxvolume-1,musvol = cfg.musicvolume-1;
 	field_t	f[] =
 	{
 		{F_CHOICE,"Sound effects",&cfg.sd,0,2,sfxnames},
@@ -1409,6 +1471,8 @@ static void SoundScreen (void)
 #ifdef HOSTED
 		{F_CHOICE,"General MIDI on",&cfg.mididev,0,2,midinames},
 #endif
+		{F_VOLUME,"Sound effects volume",&sfxvol,0,MAXVOLUME},
+		{F_VOLUME,"Music volume",&musvol,0,MAXVOLUME},
 	};
 
 #ifdef HOSTED
@@ -1423,6 +1487,8 @@ static void SoundScreen (void)
 		;
 	cfg.sm = music == 2 ? 1 : music;
 	cfg.midimusic = music == 2;
+	cfg.sfxvolume = sfxvol+1;
+	cfg.musicvolume = musvol+1;
 }
 
 static void KeyboardScreen (void)
@@ -1747,6 +1813,61 @@ static void NetworkScreen (int standalone)
 	}
 }
 
+/*
+ * SinglePlayerScreen: the episode, level and skill to start at (the game
+ * goes straight there), and the debug keys
+ */
+static void SinglePlayerScreen (void)
+{
+	static int cursor;
+	char	ep[4],lv[4],sk[4];
+	const char *args[12];
+	int		n,act;
+	field_t	f[] =
+	{
+		{F_NUMBER,"Episode",0,1,6,0,0,&sp_episode},
+		{F_NUMBER,"Level",0,1,21,0,0,&sp_level},
+		{F_CHOICE,"Skill",0,0,3,skillnames,0,&sp_skill},
+		{F_CHOICE,"Debug keys (cheats)",0,0,1,onoff,0,&sp_debug},
+		{F_TEXT,""},
+		{F_ACTION,"Start the game at this level",0,0,0,0,1},
+		{F_ACTION,"Run the game (title screen, menus)",0,0,0,0,2},
+	};
+
+	f[0].max = episodes;
+	f[1].max = levels;
+
+	for (;;)
+	{
+		// the first field: no Episode when there's one
+		act = Form ("Single player",episodes > 1 ? f : f+1,episodes > 1 ? 7 : 6,&cursor,
+			sp_debug ? "Then in the game: Left Shift+Alt+Backspace, Tab+key"
+			         : "MLI works anyway, and Tab+G+F10 (god mode)");
+		SaveSingle ();
+		if (act == -1)
+			return;
+
+		SaveConfig ();
+		n = 0;
+		if (act == 1)
+		{
+			sprintf (ep,"%d",sp_episode);
+			sprintf (lv,"%d",sp_level);
+			sprintf (sk,"%d",sp_skill);
+			if (episodes > 1)
+			{
+				args[n++] = "-episode"; args[n++] = ep;
+			}
+			args[n++] = "-level"; args[n++] = lv;
+			args[n++] = "-skill"; args[n++] = sk;
+		}
+		if (sp_debug)
+			args[n++] = DebugParm ();
+		args[n] = NULL;
+		RunGame (args);
+	}
+}
+
 static int Confirm (const char *question)
 {
 	int key;
@@ -1784,6 +1905,7 @@ static void MainScreen (void)
 		{F_ACTION,"Keyboard",0,0,0,0,2},
 		{F_ACTION,"Mouse and joystick",0,0,0,0,3},
 		{F_ACTION,"Display",0,0,0,0,4},
+		{F_ACTION,"Single player game (level, cheats)",0,0,0,0,10},
 		{F_ACTION,"Chat macros",0,0,0,0,9},
 #ifdef HOSTED
 		{F_ACTION,"Network game (co-op, deathmatch)",0,0,0,0,5},
@@ -1798,7 +1920,7 @@ static void MainScreen (void)
 
 	for (;;)
 	{
-		act = Form ("Main menu",f,10,&cursor,haveconfig ? NULL : "No CONFIG yet: these are the defaults.");
+		act = Form ("Main menu",f,11,&cursor,haveconfig ? NULL : "No CONFIG yet: these are the defaults.");
 		switch (act)
 		{
 		case 1: SoundScreen (); break;
@@ -1806,10 +1928,19 @@ static void MainScreen (void)
 		case 3: MouseScreen (); break;
 		case 4: DisplayScreen (); break;
 		case 9: MacroScreen (); break;
+		case 10: SinglePlayerScreen (); break;
 		case 5: NetworkScreen (0); break;
 		case 6:
 			SaveConfig ();
-			RunGame (NULL);
+			if (sp_debug)
+			{
+				const char *args[2];
+				args[0] = DebugParm ();
+				args[1] = NULL;
+				RunGame (args);
+			}
+			else
+				RunGame (NULL);
 			break;
 		case 7:
 			SaveConfig ();
@@ -1858,6 +1989,7 @@ int main (int argc, char **argv)
 	FindGame ();
 	LoadConfig ();
 	LoadNet ();
+	LoadSingle ();
 	LoadMacros ();
 	LoadVideo ();
 

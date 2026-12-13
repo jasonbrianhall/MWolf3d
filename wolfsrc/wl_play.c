@@ -639,6 +639,8 @@ void	CenterWindow(word w,word h)
 =====================
 */
 
+static	boolean	tabheld,tabused;
+
 void CheckKeys (void)
 {
 	int		i;
@@ -651,10 +653,34 @@ void CheckKeys (void)
 
 	scan = LastScan;
 
-
-	#ifdef SPEAR
 	//
-	// SECRET CHEAT CODE: TAB-G-F10
+	// Tab is the automap, and the start of the cheats: a key pressed while
+	// it's down (Tab-G-F10, the debug keys' Tab-<key>) makes it a cheat,
+	// so the automap goes on or off when it's let go without one
+	//
+	if (Keyboard[sc_Tab])
+	{
+		if (!tabheld)
+		{
+			tabheld = true;
+			tabused = false;
+		}
+		if (scan != sc_None && scan != sc_Tab)
+			tabused = true;
+	}
+	else if (tabheld)
+	{
+		tabheld = false;
+		if (!tabused)
+			AM_Keys (sc_Tab);
+	}
+	if (scan == sc_Tab)
+		LastScan = scan = sc_None;
+
+
+	//
+	// SECRET CHEAT CODE: TAB-G-F10 (Spear's; Wolfenstein's 1.0 and 1.1
+	// had it too)
 	//
 	if (Keyboard[sc_Tab] &&
 		Keyboard[sc_G] &&
@@ -678,7 +704,6 @@ void CheckKeys (void)
 		IN_ClearKeysDown();
 		return;
 	}
-	#endif
 
 
 	//
@@ -778,7 +803,7 @@ void CheckKeys (void)
 //
 // Tab: the automap (+ and - zoom it)
 //
-	if (!DebugOk && AM_Keys (scan))
+	if (scan != sc_None && AM_Keys (scan))
 	{
 		LastScan = sc_None;
 		return;

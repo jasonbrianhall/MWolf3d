@@ -287,7 +287,7 @@ void GUS_Service (void)
 
 			if (digiptr)
 			{
-				s += (((int)digiptr[digipos >> 16] - 128) * digivol) << 4;
+				s += ((((int)digiptr[digipos >> 16] - 128) * digivol) << 4) * SD_VolumeGain (sfxvolume) >> 8;
 				digipos += digistep;
 				if ((digipos >> 16) >= digilen)
 				{

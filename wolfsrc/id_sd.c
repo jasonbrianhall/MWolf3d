@@ -344,8 +344,20 @@ SDL_SBPlaySeg(byte *data,longword length)
 	if (uselen > SBBUFSIZE)
 		uselen = SBBUFSIZE;
 
-	// Copy it where the DMA controller can get at it
-	dosmemput(data,uselen,sbDOSAddr);
+	// Copy it where the DMA controller can get at it (turned down to the
+	// effects volume on the way)
+	if (sfxvolume < MAXVOLUME)
+	{
+		static byte	scaled[SBBUFSIZE];
+		longword	i;
+		int			gain = SD_VolumeGain (sfxvolume);
+
+		for (i = 0;i < uselen;i++)
+			scaled[i] = 128 + ((((int)data[i] - 128) * gain) >> 8);
+		dosmemput(scaled,uselen,sbDOSAddr);
+	}
+	else
+		dosmemput(data,uselen,sbDOSAddr);
 	datapage = sbDOSAddr >> 16;
 	dataofs = sbDOSAddr & 0xffff;		// the buffer doesn't cross a 64k page
 
@@ -718,6 +730,8 @@ SDL_SSService(void)
 			break;						// Nope - don't push any more data out
 
 		v = *ssSample;
+		if (sfxvolume < MAXVOLUME)
+			v = 128 + ((((int)v - 128) * SD_VolumeGain (sfxvolume)) >> 8);
 		ssSample = ssSample + 1;
 		if (!(--ssLengthLeft))
 		{
@@ -1296,8 +1310,8 @@ SDL_SetupDigi(void)
 //	alOut(n,b) - Puts b in AdLib card register n
 //
 ///////////////////////////////////////////////////////////////////////////
-void
-alOut(byte n,byte b)
+static void
+alWrite(byte n,byte b)
 {
 	int	i;
 
@@ -1321,6 +1335,123 @@ alOut(byte n,byte b)
 	for (i = 0;i < 35;i++)		// and 23 usec after the data
 		inportb(alFMStatus);
 	}
+}
+
+
+/*
+=============================================================================
+
+	VOLUME
+
+ sfxvolume and musicvolume, 0 (off) to MAXVOLUME (as loud as it was), in
+ steps of 1.5 dB. The AdLib's are done in the chip, by adding to the
+ total level (attenuation) of the operators that are heard: its channel 0
+ plays the sound effects and the others the music, so it works the same
+ on a real AdLib, a Sound Blaster's OPL and the ones in software. The
+ digitized sounds are turned down as they're played; General MIDI by its
+ channels' volume controller (id_midi.c).
+
+=============================================================================
+*/
+
+int		sfxvolume = MAXVOLUME,musicvolume = MAXVOLUME;
+
+static	byte	alShadow[256];		// what the game wrote to each register
+
+//
+// SD_VolumeGain: 0-256 (256: as it was) for a volume
+//
+int
+SD_VolumeGain(int vol)
+{
+	static const int gain[MAXVOLUME+1] =
+		{0,10,11,14,16,19,23,27,32,38,46,54,64,76,91,108,128,152,181,215,256};
+
+	if (vol <= 0)
+		return 0;
+	if (vol >= MAXVOLUME)
+		return 256;
+	return gain[vol];
+}
+
+static int
+alChannelVolume(int ch)
+{
+	return ch ? musicvolume : sfxvolume;
+}
+
+//
+// alLevel: the total level for operator register 0x40+op, turned down
+//
+static byte
+alLevel(int op,byte b)
+{
+	int		grp = op >> 3,idx = op & 7,ch,carrier,vol,tl;
+
+	if (idx > 5)
+		return b;
+	ch = grp*3 + idx%3;
+	carrier = idx >= 3;
+	if (!carrier && !(alShadow[0xc0+ch] & 1))
+		return b;					// FM: the modulator isn't heard
+	vol = alChannelVolume(ch);
+	if (vol >= MAXVOLUME)
+		return b;
+	tl = (b & 0x3f) + (vol ? (MAXVOLUME-vol)*2 : 0x3f);
+	if (tl > 0x3f)
+		tl = 0x3f;
+	return (b & 0xc0) | tl;
+}
+
+///////////////////////////////////////////////////////////////////////////
+//
+//	alOut(n,b) - Puts b in AdLib card register n (at the volume)
+//
+///////////////////////////////////////////////////////////////////////////
+void
+alOut(byte n,byte b)
+{
+	int		ch;
+
+	alShadow[n] = b;
+	if (n >= 0x40 && n <= 0x55)
+		b = alLevel(n-0x40,b);
+	else if (n >= 0xb0 && n <= 0xb8 && !alChannelVolume(n-0xb0))
+		b &= ~0x20;					// volume 0: never keyed on
+	alWrite(n,b);
+	if (n >= 0xc0 && n <= 0xc8)
+	{
+		// FM / additive decides which operators are turned down
+		ch = n-0xc0;
+		n = 0x40 + (ch/3)*8 + ch%3;
+		alWrite(n,alLevel(n-0x40,alShadow[n]));
+		alWrite(n+3,alLevel(n+3-0x40,alShadow[n+3]));
+	}
+}
+
+//
+// SD_SetVolume: 0-MAXVOLUME each; takes effect on what's playing
+//
+void
+SD_SetVolume(int sfx,int music)
+{
+	int		n;
+
+	if (sfx < 0) sfx = 0;
+	if (sfx > MAXVOLUME) sfx = MAXVOLUME;
+	if (music < 0) music = 0;
+	if (music > MAXVOLUME) music = MAXVOLUME;
+	sfxvolume = sfx;
+	musicvolume = music;
+
+	if (AdLibPresent || GUSPresent)
+	{
+		for (n = 0x40;n <= 0x55;n++)
+			alWrite(n,alLevel(n-0x40,alShadow[n]));
+		for (n = 0xb0;n <= 0xb8;n++)
+			alWrite(n,alChannelVolume(n-0xb0) ? alShadow[n] : alShadow[n] & ~0x20);
+	}
+	MIDI_SetVolume(musicvolume);
 }
 
 #if 0

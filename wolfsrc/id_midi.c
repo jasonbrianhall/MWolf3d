@@ -312,17 +312,62 @@ static void Rewind (void)
 }
 
 //
+// The music volume: each channel's volume controller (7), as the song sets
+// it, is sent turned down (on General MIDI's 40 log curve, so that it's in
+// the same steps as the AdLib's)
+//
+static	byte	chvol[16] = {100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100};
+static	int		volgain = 256;
+static	void	NotesOff (void);
+
+static byte ScaledVolume (int ch)
+{
+	return (chvol[ch] * volgain + 128) >> 8;
+}
+
+void MIDI_SetVolume (int vol)
+{
+	static const int gain[MAXVOLUME+1] =
+		{0,50,54,59,64,70,76,83,91,99,108,118,128,140,152,166,181,198,215,235,256};
+	byte	msg[3];
+	int		ch;
+
+	if (vol < 0) vol = 0;
+	if (vol > MAXVOLUME) vol = MAXVOLUME;
+	if (gain[vol] == volgain)
+		return;
+	{
+	DISABLE();
+	volgain = gain[vol];
+	if (!volgain)
+		NotesOff ();
+	if (MIDIPresent)
+		for (ch = 0;ch < 16;ch++)
+		{
+			msg[0] = 0xb0 | ch;
+			msg[1] = 7;
+			msg[2] = ScaledVolume (ch);
+			Queue (msg,3);
+		}
+	RESTORE();
+	}
+}
+
+//
 // Send: a channel message, keeping track of the notes that are on
 //
 static void Send (byte *msg, int len)
 {
 	int		ch = msg[0] & 15,note = msg[1] & 127;
+	byte	vmsg[3];
 
 	switch (msg[0] & 0xf0)
 	{
 	case 0x90:
 		if (msg[2])
 		{
+			if (!volgain)
+				return;				// volume 0: not a sound
 			held[ch][note >> 3] |= 1 << (note & 7);
 			break;
 		}
@@ -337,6 +382,15 @@ static void Send (byte *msg, int len)
 				pedals |= 1 << ch;
 			else
 				pedals &= ~(1 << ch);
+		}
+		if (note == 7)
+		{
+			chvol[ch] = msg[2] & 127;
+			vmsg[0] = msg[0];
+			vmsg[1] = 7;
+			vmsg[2] = ScaledVolume (ch);
+			Queue (vmsg,3);
+			return;
 		}
 		break;
 	}
@@ -390,7 +444,8 @@ static void ResetChannels (void)
 		msg[3] = 121;			// reset controllers (running status)
 		msg[4] = 0;
 		msg[5] = 7;				// volume
-		msg[6] = 100;
+		chvol[ch] = 100;
+		msg[6] = ScaledVolume (ch);
 		msg[7] = 10;			// pan, the middle
 		msg[8] = 64;
 		Queue (msg,9);

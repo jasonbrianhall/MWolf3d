@@ -53,7 +53,7 @@ CP_iteminfo
 	MainItems={MENU_X,MENU_Y,quit+1,STARTITEM,24},	// (9 without Read This!: it was always 10)
 	SndItems={SM_X,SM_Y1,12,0,52},
 	LSItems={LSM_X,LSM_Y,10,0,24},
-	CtlItems={CTL_X,CTL_Y,6,-1,56},
+	CtlItems={CTL_X,CTL_Y,7,-1,56},
 	CusItems={8,CST_Y+13*2,9,-1,0},
 	NewEitems={NE_X,NE_Y,11,0,88},
 	NewItems={NM_X,NM_Y,4,2,24};
@@ -141,6 +141,7 @@ far CtlMenu[]=
 	{0,"",0},
 	{0,"",0},
 	{0,"",MouseSensitivity},
+	{1,"",SoundVolume},
 	{1,"",CustomControls}
 #else
 	{0,STR_MOUSEEN,0},
@@ -148,6 +149,7 @@ far CtlMenu[]=
 	{0,STR_PORT2,0},
 	{0,STR_GAMEPAD,0},
 	{0,STR_SENS,MouseSensitivity},
+	{1,"Sound Volume",SoundVolume},
 	{1,STR_CUSTOM,CustomControls}
 #endif
 },
@@ -1777,7 +1779,7 @@ int CalibrateJoystick(void)
 void CP_Control(void)
 {
 	#define CTL_SPC	70
-	enum {MOUSEENABLE,JOYENABLE,USEPORT2,PADENABLE,MOUSESENS,CUSTOMIZE};
+	enum {MOUSEENABLE,JOYENABLE,USEPORT2,PADENABLE,MOUSESENS,VOLUME,CUSTOMIZE};
 	int i,which;
 
 
@@ -1826,6 +1828,7 @@ void CP_Control(void)
 				break;
 
 			case MOUSESENS:
+			case VOLUME:
 			case CUSTOMIZE:
 				DrawCtlScreen();
 				MenuFadeIn();
@@ -1974,6 +1977,139 @@ void MouseSensitivity(void)
 
 	WaitKeyUp();
 	MenuFadeOut();
+}
+
+
+////////////////////////////////////////////////////////////////////
+//
+// SOUND VOLUME: two bars like the mouse sensitivity's, the sound
+// effects' and the music's (0-MAXVOLUME). Up and down pick one, left and
+// right move it; the change is heard straight away
+//
+////////////////////////////////////////////////////////////////////
+#define VOL_Y	60				// the window
+#define VOL_BAR	60				// the bars' x
+#define VOL_W	200
+
+static int VolBarY (int which)
+{
+	return VOL_Y + 32 + which*30;
+}
+
+static void DrawVolumeBar (int which, int vol, boolean selected)
+{
+	int	y = VolBarY (which),x;
+
+	// the name over it
+	VWB_Bar (VOL_BAR,y-13,VOL_W,10,BKGDCOLOR);
+	PrintX = VOL_BAR;
+	PrintY = y-13;
+	SETFONTCOLOR(selected ? HIGHLIGHT : TEXTCOLOR,BKGDCOLOR);
+	US_Print (which ? "Music" : "Sound Effects");
+
+	VWB_Bar (VOL_BAR,y,VOL_W,10,TEXTCOLOR);
+	DrawOutline (VOL_BAR,y,VOL_W,10,0,selected ? HIGHLIGHT : DEACTIVE);
+	x = VOL_BAR + vol*(VOL_W-20)/MAXVOLUME;
+	DrawOutline (x,y,20,10,0,selected ? READCOLOR : DEACTIVE);
+	VWB_Bar (x+1,y+1,19,9,selected ? READHCOLOR : BKGDCOLOR);
+}
+
+static void DrawVolumeScreen (int which, int sfx, int music)
+{
+	ClearMScreen ();
+	VWB_DrawPic (112,184,C_MOUSELBACKPIC);
+	DrawWindow (10,VOL_Y,300,82,BKGDCOLOR);
+
+	WindowX = 0;
+	WindowW = 320;
+	PrintY = VOL_Y+2;
+	SETFONTCOLOR(READCOLOR,BKGDCOLOR);
+	US_CPrint ("Adjust Sound Volume");
+
+	SETFONTCOLOR(TEXTCOLOR,BKGDCOLOR);
+	PrintX = 18;
+	PrintY = VolBarY (0);
+	US_Print ("Off");
+	PrintX = 18;
+	PrintY = VolBarY (1);
+	US_Print ("Off");
+	PrintX = 268;
+	PrintY = VolBarY (0);
+	US_Print ("Full");
+	PrintX = 268;
+	PrintY = VolBarY (1);
+	US_Print ("Full");
+
+	DrawVolumeBar (0,sfx,which == 0);
+	DrawVolumeBar (1,music,which == 1);
+}
+
+void SoundVolume (void)
+{
+	ControlInfo ci;
+	int exit = 0,which = 0,oldsfx = sfxvolume,oldmusic = musicvolume;
+	int vol[2],step;
+
+	vol[0] = sfxvolume;
+	vol[1] = musicvolume;
+	DrawVolumeScreen (which,vol[0],vol[1]);
+	VW_UpdateScreen ();
+	MenuFadeIn ();
+	WaitKeyUp ();
+
+	do
+	{
+		ReadAnyControl (&ci);
+		step = 0;
+		switch (ci.dir)
+		{
+			case dir_North:
+			case dir_South:
+				which ^= 1;
+				DrawVolumeBar (0,vol[0],which == 0);
+				DrawVolumeBar (1,vol[1],which == 1);
+				VW_UpdateScreen ();
+				SD_PlaySound (MOVEGUN1SND);
+				TicDelay (20);
+				WaitKeyUp ();
+				break;
+
+			case dir_West:
+				step = -1;
+				break;
+			case dir_East:
+				step = 1;
+				break;
+		}
+
+		if (step && vol[which]+step >= 0 && vol[which]+step <= MAXVOLUME)
+		{
+			vol[which] += step;
+			SD_SetVolume (vol[0],vol[1]);
+			DrawVolumeBar (which,vol[which],true);
+			VW_UpdateScreen ();
+			if (!which)
+				SD_PlaySound (MOVEGUN1SND);	// (the music is heard playing)
+			TicDelay (8);				// held: it keeps going
+		}
+
+		if (ci.button0 || Keyboard[sc_Space] || Keyboard[sc_Enter])
+			exit = 1;
+		else if (ci.button1 || Keyboard[sc_Escape])
+			exit = 2;
+
+	} while (!exit);
+
+	if (exit == 2)
+	{
+		SD_SetVolume (oldsfx,oldmusic);
+		SD_PlaySound (ESCPRESSEDSND);
+	}
+	else
+		SD_PlaySound (SHOOTSND);
+
+	WaitKeyUp ();
+	MenuFadeOut ();
 }
 
 

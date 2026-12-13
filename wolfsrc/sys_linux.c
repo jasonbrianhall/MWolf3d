@@ -110,6 +110,8 @@ void	OPLEMU_Init (int rate);
 void	OPLEMU_Write (int reg, int val);
 void	OPLEMU_Generate (int32_t *buf, int samples);
 void	SDL_DigitizedDone (void);
+extern	int		sfxvolume;				// id_sd.c: 0-MAXVOLUME
+int		SD_VolumeGain (int vol);	// 0-256
 
 extern	volatile uint32_t	TimeCount;
 extern	volatile int		Keyboard[];
@@ -506,9 +508,12 @@ static void StartAudio (void)
 //
 static void MakeSamples (int n)
 {
-	int		i,count,midi;
+	int		i,count,midi,sfxgain;
 	int32_t	l,r,s,d,sp;
 	uint32_t f;
+
+	sfxgain = SD_VolumeGain (sfxvolume);	// (the AdLib's is done in the chip,
+										// the MIDI's by its volume controllers)
 
 	if (!audiodev)
 	{
@@ -547,6 +552,7 @@ static void MakeSamples (int n)
 			if (digiptr)
 			{
 				d = ((int)digiptr[digipos >> 16] - 128) << 7;
+				d = d * sfxgain >> 8;
 				l += d * digivoll / 16;
 				r += d * digivolr / 16;
 				digipos += digistep;
@@ -568,6 +574,7 @@ static void MakeSamples (int n)
 				sp = (port61 & 2) ? 5000 : 0;
 			spkfilter += ((sp << 8) - spkfilter) >> 9;
 			sp -= spkfilter >> 8;
+			sp = sp * sfxgain >> 8;
 			l += sp;
 			r += sp;
 
